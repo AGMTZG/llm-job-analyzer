@@ -1,0 +1,50 @@
+services:
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: jobscraper_ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  # Servicio auxiliar — pull del modelo antes de que corra el scraper
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: jobscraper_ollama_init
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: >
+      sh -c "ollama pull ${OLLAMA_MODEL:-mistral:latest} && echo 'Modelo listo'"
+    restart: "no"
+
+  scraper:
+    build: .
+    container_name: jobscraper_app
+    depends_on:
+      ollama:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2}
+      - HEADLESS=true
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./output:/app/output
+      - ./logs:/app/logs
+    restart: "no"
+
+volumes:
+  ollama_data:
